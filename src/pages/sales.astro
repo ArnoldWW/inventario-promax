@@ -3,20 +3,46 @@ import DashLayout from "@/layouts/DashLayout.astro";
 import { turso } from "@/turso";
 import { formatCurrency, calculateTotalValue } from "@/utils";
 
-const { rows } = await turso.execute(
-  `SELECT s.customer_name, s.price, s.notes, s.created_at,
-         p.name, p.imei, p.status, p.origin, p.id, p.price_usd, p.price_cop, p.dollar_cop
-  FROM sales s
-  JOIN products p ON p.id = s.product_id
-  ORDER BY s.created_at DESC`
-);
+const PAGE_SIZE = 5;
+const { searchParams } = Astro.url;
+const page = Math.max(1, parseInt(searchParams.get("page") ?? "1") || 1);
+const offset = (page - 1) * PAGE_SIZE;
 
-console.log("Sales rows:", rows);
+const [
+  {
+    rows: [{ count }],
+  },
+  { rows: productsSold },
+] = await turso.batch([
+  {
+    sql:
+    `SELECT COUNT(*) AS count
+      FROM sales s
+      JOIN products p ON p.id = s.product_id;`,
+    args: []
+  },
+  {
+    sql:
+    `SELECT s.customer_name, s.price, s.created_at,
+      p.id, p.name, p.status, p.origin, p.price_usd,
+      p.price_cop, p.dollar_cop
+    FROM sales s
+    JOIN products p ON p.id = s.product_id
+    ORDER BY s.created_at DESC
+    LIMIT ? OFFSET ?`,
+    args: [PAGE_SIZE, offset]
+  }
+]);
+const totalPages = Math.max(1, Math.ceil(Number(count) / PAGE_SIZE));
+
+console.log(count)
+console.log(productsSold)
+console.log(totalPages)
 ---
 
 <DashLayout>
   {
-    rows.length === 0 ? (
+    productsSold.length === 0 ? (
       <p class="my-5">No hay ventas registradas.</p>
     ) : (
       <div class="overflow-x-auto pb-3 my-5">
@@ -32,7 +58,7 @@ console.log("Sales rows:", rows);
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
+            {productsSold.map((row) => {
               const productValue = calculateTotalValue(
                 String(row.status),
                 String(row.origin),
@@ -69,6 +95,24 @@ console.log("Sales rows:", rows);
             })}
           </tbody>
         </table>
+      </div>
+
+      <div class="flex justify-start items-center gap-2">
+        {page > 1 && (
+          <a href={`/sales?page=${page - 1}`} class="btn btn-primary">
+            &larr;
+          </a>
+        )}
+        {page < totalPages && (
+          <a href={`/sales?page=${page + 1}`} class="btn btn-primary">
+            &rarr;
+          </a>
+        )}
+        { page > 1 || page < totalPages ? (
+          <span class="text-sm">
+            Página {page} de {totalPages}
+          </span>
+        ) : null }
       </div>
     )
   }
